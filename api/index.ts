@@ -4,6 +4,7 @@ import express, {
   type Request,
   type Response,
 } from 'express';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import pg from 'pg';
@@ -1131,6 +1132,251 @@ export function attachApiRoutes(app: express.Express) {
         res.json({ ticket });
       } catch (err) {
         handleDatabaseError(res, err, 'PATCH /api/admin/tickets/:id/status');
+      }
+    },
+  );
+
+  app.post(
+    '/api/admin/seed',
+    requireAuth,
+    requireAdmin,
+    async (req: AuthenticatedRequest, res) => {
+      const admin = req.user!;
+      const supabase = getAdminClient();
+
+      const demoCustomers = [
+        { email: 'ananya.sharma@orbit-demo.invalid', name: 'Ananya Sharma' },
+        { email: 'rohan.verma@orbit-demo.invalid', name: 'Rohan Verma' },
+        { email: 'meera.kapoor@orbit-demo.invalid', name: 'Meera Kapoor' },
+      ];
+
+      const hoursAgo = (h: number) =>
+        new Date(Date.now() - h * 60 * 60 * 1000).toISOString();
+
+      const sampleSpecs: Array<{
+        customerEmail: string;
+        type: string;
+        priority: string;
+        status: string;
+        description: string;
+        createdHoursAgo: number;
+        updatedHoursAgo: number;
+        messages: Array<{ from: 'customer' | 'agent'; text: string; hoursAgo: number }>;
+      }> = [
+        {
+          customerEmail: 'ananya.sharma@orbit-demo.invalid',
+          type: 'Order',
+          priority: 'High',
+          status: 'Open',
+          description:
+            'My order #OR-84219 arrived today missing the ceramic espresso cup set. The box only contained the electric kettle and saucers, with no note about a split shipment.',
+          createdHoursAgo: 46,
+          updatedHoursAgo: 46,
+          messages: [],
+        },
+        {
+          customerEmail: 'rohan.verma@orbit-demo.invalid',
+          type: 'Payment',
+          priority: 'High',
+          status: 'Open',
+          description:
+            'I was charged twice on my debit card for order #OR-84390 after the checkout screen timed out. Both debits show as completed on my bank statement.',
+          createdHoursAgo: 14,
+          updatedHoursAgo: 14,
+          messages: [],
+        },
+        {
+          customerEmail: 'meera.kapoor@orbit-demo.invalid',
+          type: 'Delivery',
+          priority: 'Medium',
+          status: 'Open',
+          description:
+            'Tracking for order #OR-84102 has been stuck on "Arrived at local hub" for three days without any delivery attempt or SMS update from the courier.',
+          createdHoursAgo: 28,
+          updatedHoursAgo: 28,
+          messages: [],
+        },
+        {
+          customerEmail: 'ananya.sharma@orbit-demo.invalid',
+          type: 'Other',
+          priority: 'Low',
+          status: 'Open',
+          description:
+            'Could you send a corrected GST invoice copy for purchase #OR-83955 with our company billing name added? I need it for our monthly expense filing.',
+          createdHoursAgo: 6,
+          updatedHoursAgo: 6,
+          messages: [],
+        },
+        {
+          customerEmail: 'meera.kapoor@orbit-demo.invalid',
+          type: 'Return or refund',
+          priority: 'High',
+          status: 'In progress',
+          description:
+            'My returned winter jacket from order #OR-83810 was picked up five days ago, but the refund status still says awaiting pickup in my order summary.',
+          createdHoursAgo: 72,
+          updatedHoursAgo: 18,
+          messages: [
+            {
+              from: 'agent',
+              text: 'Thanks for flagging this, Meera. We see the courier pickup scan on our side and have escalated the refund trigger to our warehouse team. Could you confirm whether you kept the printed pickup slip just in case?',
+              hoursAgo: 18,
+            },
+          ],
+        },
+        {
+          customerEmail: 'rohan.verma@orbit-demo.invalid',
+          type: 'Product',
+          priority: 'Medium',
+          status: 'In progress',
+          description:
+            'The silicone gasket on the stainless steel travel flask from order #OR-83912 seems misaligned and leaks whenever it is tilted inside my backpack.',
+          createdHoursAgo: 54,
+          updatedHoursAgo: 10,
+          messages: [
+            {
+              from: 'agent',
+              text: 'Sorry about the faulty seal, Rohan. We can ship a replacement lid or a new flask at no charge—please confirm your preferred shipping address and we will dispatch it today.',
+              hoursAgo: 22,
+            },
+            {
+              from: 'customer',
+              text: 'A replacement flask would be great. Please send it to the same address on order #OR-83912—thank you for the quick help!',
+              hoursAgo: 10,
+            },
+          ],
+        },
+        {
+          customerEmail: 'ananya.sharma@orbit-demo.invalid',
+          type: 'Delivery',
+          priority: 'Medium',
+          status: 'Resolved',
+          description:
+            'I will be traveling on Friday—could you reschedule delivery for order #OR-83640 to the Saturday afternoon window instead?',
+          createdHoursAgo: 96,
+          updatedHoursAgo: 40,
+          messages: [
+            {
+              from: 'agent',
+              text: 'All set, Ananya! We updated your courier instructions for order #OR-83640 to Saturday between 1 PM and 5 PM.',
+              hoursAgo: 40,
+            },
+          ],
+        },
+        {
+          customerEmail: 'rohan.verma@orbit-demo.invalid',
+          type: 'Order',
+          priority: 'Low',
+          status: 'Resolved',
+          description:
+            'I forgot to add my apartment number on order #OR-83788 right after placing it. Please add Apt 4B before it ships out.',
+          createdHoursAgo: 80,
+          updatedHoursAgo: 52,
+          messages: [
+            {
+              from: 'agent',
+              text: 'We caught order #OR-83788 before dispatch and added Apt 4B to the shipping label. You are all set.',
+              hoursAgo: 52,
+            },
+          ],
+        },
+      ];
+
+      try {
+        // Ensure demo customer profiles exist (idempotent)
+        const profileByEmail = new Map<string, ProfileRecord>();
+        for (const demo of demoCustomers) {
+          const { data: existingProfile, error: lookupError } = await supabase
+            .from('profiles')
+            .select('id, email, name, role, created_at')
+            .eq('email', demo.email)
+            .maybeSingle();
+
+          if (lookupError) throw lookupError;
+          if (existingProfile) {
+            profileByEmail.set(demo.email, existingProfile as ProfileRecord);
+            continue;
+          }
+
+          const { data: created, error: createError } =
+            await supabase.auth.admin.createUser({
+              email: demo.email,
+              password: crypto.randomBytes(24).toString('base64url'),
+              email_confirm: true,
+              user_metadata: { name: demo.name },
+            });
+
+          if (createError || !created.user) {
+            throw createError || new Error(`Failed to create demo user ${demo.email}`);
+          }
+
+          const profile = await upsertProfile(supabase, created.user, demo.name);
+          profileByEmail.set(demo.email, profile);
+        }
+
+        // Check existing descriptions for demo profiles so repeated clicks do not duplicate
+        const demoIds = Array.from(profileByEmail.values()).map((p) => p.id);
+        const { data: existingTickets, error: existingTicketsError } =
+          await supabase
+            .from('tickets')
+            .select('description')
+            .in('user_id', demoIds);
+
+        if (existingTicketsError) throw existingTicketsError;
+        const existingDescriptions = new Set(
+          (existingTickets || []).map((t) => String(t.description || '')),
+        );
+
+        let insertedCount = 0;
+        for (const spec of sampleSpecs) {
+          if (existingDescriptions.has(spec.description)) continue;
+          const owner = profileByEmail.get(spec.customerEmail);
+          if (!owner) continue;
+
+          const { data: insertedTicket, error: insertError } = await supabase
+            .from('tickets')
+            .insert({
+              user_id: owner.id,
+              customer_name: owner.name,
+              customer_email: owner.email,
+              type: spec.type,
+              priority: spec.priority,
+              description: spec.description,
+              status: spec.status,
+              created_at: hoursAgo(spec.createdHoursAgo),
+              updated_at: hoursAgo(spec.updatedHoursAgo),
+            })
+            .select('id')
+            .single();
+
+          if (insertError || !insertedTicket) throw insertError;
+
+          if (spec.messages.length > 0) {
+            const msgRows = spec.messages.map((m) => ({
+              ticket_id: insertedTicket.id,
+              author_id: m.from === 'agent' ? admin.id : owner.id,
+              author_role: m.from === 'agent' ? 'admin' : 'customer',
+              author_name:
+                m.from === 'agent' ? admin.name || 'Orbit Retail Support' : owner.name,
+              body: m.text,
+              created_at: hoursAgo(m.hoursAgo),
+            }));
+            const { error: msgError } = await supabase
+              .from('ticket_messages')
+              .insert(msgRows);
+            if (msgError) throw msgError;
+          }
+
+          insertedCount += 1;
+        }
+
+        const allTickets = await fetchTicketsWithMessages(supabase);
+        res.status(201).json({
+          added: insertedCount,
+          tickets: sortTicketsForQueue(allTickets),
+        });
+      } catch (err) {
+        handleDatabaseError(res, err, 'POST /api/admin/seed');
       }
     },
   );

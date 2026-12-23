@@ -181,3 +181,11 @@ export function updateAdminTicketStatus(
     },
   );
 }
+
+export function seedAdminSampleTickets(): Promise<
+  ApiResult<{ added: number; tickets: Ticket[] }>
+> {
+  return requestJson<{ added: number; tickets: Ticket[] }>('/api/admin/seed', {
+    method: 'POST',
+  });
+}

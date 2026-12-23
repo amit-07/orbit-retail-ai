@@ -18,6 +18,7 @@ import {
 } from '@/src/types/ticket';
 import {
   fetchAdminTickets,
+  seedAdminSampleTickets,
   sendAdminReply,
   updateAdminTicketStatus,
 } from '@/src/utils/api';
@@ -51,6 +52,8 @@ export function AdminQueue({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
+  const [seeding, setSeeding] = useState(false);
+  const [seedMessage, setSeedMessage] = useState<string | null>(null);
 
   const loadTickets = useCallback(async () => {
     setLoading(true);
@@ -172,6 +175,28 @@ export function AdminQueue({
     setMobileDetailOpen(true);
   };
 
+  const handleLoadSamples = async () => {
+    setSeeding(true);
+    setLoadError(null);
+    setSeedMessage(null);
+    const result = await seedAdminSampleTickets();
+    setSeeding(false);
+    if (!result.ok) {
+      if (result.status === 401) {
+        onSessionExpired();
+        return;
+      }
+      setLoadError(result.error);
+      return;
+    }
+    setTickets(result.data.tickets);
+    setSeedMessage(
+      result.data.added > 0
+        ? `Added ${result.data.added} sample tickets to Supabase.`
+        : 'All sample tickets are already in the queue.',
+    );
+  };
+
   return (
     <div className="min-h-screen flex flex-col bg-[#F6F7F9]">
       {/* Agent Top Bar */}
@@ -193,6 +218,14 @@ export function AdminQueue({
             <span className="hidden sm:inline text-xs text-[#6B7280] max-w-[200px] truncate">
               {user.email}
             </span>
+            <button
+              type="button"
+              onClick={() => void handleLoadSamples()}
+              disabled={seeding || loading}
+              className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#1E40AF] bg-white border border-[#C7D7FE] hover:bg-[#EFF4FF] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 min-h-[34px]"
+            >
+              {seeding ? 'Loading...' : 'Load samples'}
+            </button>
             <button
               type="button"
               onClick={() => void loadTickets()}
@@ -356,6 +389,15 @@ export function AdminQueue({
         </div>
       )}
 
+      {seedMessage && !loadError && (
+        <p
+          role="status"
+          className="px-4 sm:px-6 py-2 bg-[#F0FDF4] border-b border-[#BBF7D0] text-xs font-medium text-[#15803D]"
+        >
+          {seedMessage}
+        </p>
+      )}
+
       {/* Main Queue Split Workspace */}
       <main className="flex-1 flex flex-col lg:grid lg:grid-cols-12 min-h-[540px]">
         {loading && tickets.length === 0 ? (
@@ -384,14 +426,24 @@ export function AdminQueue({
                   all accounts. Use Refresh to check for new submissions.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => void loadTickets()}
-                className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 text-sm font-medium text-white bg-[#1E40AF] hover:bg-[#1E3A8A] rounded-md transition-colors whitespace-nowrap cursor-pointer min-h-[42px]"
-              >
-                <RefreshCw className="h-4 w-4" />
-                Refresh queue
-              </button>
+              <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+                <button
+                  type="button"
+                  disabled={seeding}
+                  onClick={() => void handleLoadSamples()}
+                  className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 text-sm font-medium text-white bg-[#1E40AF] hover:bg-[#1E3A8A] rounded-md transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60 min-h-[42px]"
+                >
+                  {seeding ? 'Adding sample tickets...' : 'Load sample tickets'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void loadTickets()}
+                  className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 text-sm font-medium text-[#111827] bg-white border border-[#CBD1DC] hover:bg-[#F3F4F6] rounded-md transition-colors whitespace-nowrap cursor-pointer min-h-[42px]"
+                >
+                  <RefreshCw className="h-4 w-4" />
+                  Refresh queue
+                </button>
+              </div>
             </div>
           </div>
         ) : (
