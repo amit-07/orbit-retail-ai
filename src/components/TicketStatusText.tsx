@@ -1,4 +1,9 @@
-import type { Priority, TicketStatus } from '@/src/types/ticket';
+import type {
+  AiPriority,
+  Priority,
+  TicketClassification,
+  TicketStatus,
+} from '@/src/types/ticket';
 
 export function statusTextClass(status: TicketStatus): string {
   switch (status) {
@@ -20,6 +25,60 @@ export function priorityTextClass(priority: Priority): string {
     case 'Low':
       return 'text-[#475569] font-normal';
   }
+}
+
+export function aiPriorityTextClass(priority: AiPriority): string {
+  switch (priority) {
+    case 'P0':
+      return 'text-[#B91C1C] font-semibold';
+    case 'P1':
+      return 'text-[#C2410C] font-semibold';
+    case 'P2':
+      return 'text-[#92400E] font-medium';
+    case 'P3':
+      return 'text-[#475569] font-normal';
+  }
+}
+
+export function aiPriorityLabel(priority: AiPriority): string {
+  switch (priority) {
+    case 'P0':
+      return 'P0 · Critical';
+    case 'P1':
+      return 'P1 · High';
+    case 'P2':
+      return 'P2 · Medium';
+    case 'P3':
+      return 'P3 · Low';
+  }
+}
+
+export function AiClassificationText({
+  classification,
+  compact = false,
+}: {
+  classification: TicketClassification;
+  compact?: boolean;
+}) {
+  return (
+    <span className="inline-flex items-center gap-1.5 text-xs whitespace-nowrap">
+      <span
+        className={`font-mono tabular-nums ${aiPriorityTextClass(
+          classification.priority,
+        )}`}
+      >
+        {compact
+          ? classification.priority
+          : aiPriorityLabel(classification.priority)}
+      </span>
+      <span aria-hidden="true" className="text-[#CBD1DC]">
+        ·
+      </span>
+      <span className="font-medium text-[#1E3A8A]">
+        {classification.category}
+      </span>
+    </span>
+  );
 }
 
 export function TicketStatusText({ status }: { status: TicketStatus }) {

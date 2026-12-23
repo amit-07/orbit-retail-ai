@@ -71,3 +71,44 @@ export const MIN_TEXT_LENGTH = 10;
 export const MAX_TEXT_LENGTH = 2000;
 export const MAX_IMAGE_BYTES = 500 * 1024;
 export const MIN_PASSWORD_LENGTH = 8;
+
+export const AI_CATEGORIES = [
+  'Account Security',
+  'Product Safety',
+  'Payment',
+  'Refund',
+  'Delivery',
+  'Product Support',
+  'Warranty',
+  'Positive Feedback',
+  'General Enquiry',
+] as const;
+
+export type AiCategory = (typeof AI_CATEGORIES)[number];
+
+export const AI_PRIORITIES = ['P0', 'P1', 'P2', 'P3'] as const;
+
+export type AiPriority = (typeof AI_PRIORITIES)[number];
+
+export interface TicketClassification {
+  ticket_id: string;
+  category: AiCategory;
+  priority: AiPriority;
+}
+
+export interface ClassifierTestTicket {
+  ticket_id: string;
+  subject: string;
+  description: string;
+}
+
+export interface ClassifierResponse {
+  tickets: TicketClassification[];
+  model: string;
+  classifiedAt: string;
+}
+
+export interface ClassifierTestResponse extends ClassifierResponse {
+  inputTickets: ClassifierTestTicket[];
+}
+

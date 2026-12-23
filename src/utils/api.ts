@@ -1,4 +1,6 @@
 import type {
+  ClassifierResponse,
+  ClassifierTestResponse,
   HealthStatus,
   IssueType,
   Priority,
@@ -186,6 +188,23 @@ export function seedAdminSampleTickets(): Promise<
   ApiResult<{ added: number; tickets: Ticket[] }>
 > {
   return requestJson<{ added: number; tickets: Ticket[] }>('/api/admin/seed', {
+    method: 'POST',
+  });
+}
+
+export function classifyAdminTickets(
+  ticketIds?: string[],
+): Promise<ApiResult<ClassifierResponse>> {
+  return requestJson<ClassifierResponse>('/api/admin/classify', {
+    method: 'POST',
+    body: JSON.stringify(ticketIds && ticketIds.length > 0 ? { ticketIds } : {}),
+  });
+}
+
+export function runAdminClassifierTest(): Promise<
+  ApiResult<ClassifierTestResponse>
+> {
+  return requestJson<ClassifierTestResponse>('/api/admin/classify/test', {
     method: 'POST',
   });
 }

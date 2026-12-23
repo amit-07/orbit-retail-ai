@@ -5,6 +5,7 @@ import {
   Maximize2,
   RotateCcw,
   Send,
+  Sparkles,
   X,
 } from 'lucide-react';
 import { type FormEvent, useEffect, useState } from 'react';
@@ -12,6 +13,7 @@ import {
   MAX_TEXT_LENGTH,
   MIN_TEXT_LENGTH,
   type Ticket,
+  type TicketClassification,
   type TicketStatus,
 } from '@/src/types/ticket';
 import type { ApiResult } from '@/src/utils/api';
@@ -19,6 +21,7 @@ import { formatFullDateTime, getTicketSubject } from '@/src/utils/format';
 import { CharacterCounter } from './CharacterCounter';
 import { InlineErrorAlert } from './InlineErrorAlert';
 import {
+  AiClassificationText,
   StatusProgression,
   TicketPriorityText,
   TicketStatusText,
@@ -27,6 +30,9 @@ import {
 interface TicketConversationProps {
   ticket: Ticket;
   role: 'customer' | 'agent';
+  classification?: TicketClassification;
+  classifying?: boolean;
+  onClassifyTicket?: (ticketId: string) => void;
   onBack?: () => void;
   backLabel?: string;
   onSendMessage: (
@@ -42,6 +48,9 @@ interface TicketConversationProps {
 export function TicketConversation({
   ticket,
   role,
+  classification,
+  classifying = false,
+  onClassifyTicket,
   onBack,
   backLabel = 'Back',
   onSendMessage,
@@ -239,6 +248,41 @@ export function TicketConversation({
           </p>
           <StatusProgression status={ticket.status} />
         </div>
+
+        {role === 'agent' && (classification || onClassifyTicket) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#F0F2F5] text-xs">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <span className="inline-flex items-center gap-1 text-[#6B7280] font-medium whitespace-nowrap">
+                <Sparkles className="h-3.5 w-3.5 text-[#1E40AF]" />
+                AI triage:
+              </span>
+              {classification ? (
+                <AiClassificationText classification={classification} />
+              ) : (
+                <span className="text-[#6B7280]">Not classified yet</span>
+              )}
+            </div>
+            {onClassifyTicket && (
+              <button
+                type="button"
+                disabled={classifying}
+                onClick={() => onClassifyTicket(ticket.id)}
+                className="inline-flex items-center gap-1 text-xs font-medium text-[#1E40AF] hover:text-[#1E3A8A] underline underline-offset-4 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+              >
+                {classifying ? (
+                  <>
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    Classifying…
+                  </>
+                ) : classification ? (
+                  'Re-classify'
+                ) : (
+                  'Classify with AI'
+                )}
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Thread */}

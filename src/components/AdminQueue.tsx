@@ -1,22 +1,31 @@
 import {
+  FlaskConical,
   Inbox,
+  Loader2,
   LogOut,
   RefreshCw,
   Search,
+  Sparkles,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AI_CATEGORIES,
+  AI_PRIORITIES,
+  type AiCategory,
+  type AiPriority,
   ISSUE_TYPES,
   type IssueType,
   PRIORITIES,
   type Priority,
   STATUSES,
   type Ticket,
+  type TicketClassification,
   type TicketStatus,
   type UserProfile,
 } from '@/src/types/ticket';
 import {
+  classifyAdminTickets,
   fetchAdminTickets,
   seedAdminSampleTickets,
   sendAdminReply,
@@ -27,9 +36,14 @@ import {
   getTicketSubject,
   sortTicketsForAdmin,
 } from '@/src/utils/format';
+import { AiClassifierPanel } from './AiClassifierPanel';
 import { InlineErrorAlert } from './InlineErrorAlert';
 import { TicketConversation } from './TicketConversation';
-import { TicketPriorityText, TicketStatusText } from './TicketStatusText';
+import {
+  AiClassificationText,
+  TicketPriorityText,
+  TicketStatusText,
+} from './TicketStatusText';
 
 interface AdminQueueProps {
   user: UserProfile;
@@ -54,6 +68,23 @@ export function AdminQueue({
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
   const [seeding, setSeeding] = useState(false);
   const [seedMessage, setSeedMessage] = useState<string | null>(null);
+
+  const [classifications, setClassifications] = useState<
+    Record<string, TicketClassification>
+  >({});
+  const [classifyingQueue, setClassifyingQueue] = useState(false);
+  const [classifyingTicketId, setClassifyingTicketId] = useState<string | null>(
+    null,
+  );
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiNotice, setAiNotice] = useState<string | null>(null);
+  const [aiCategoryFilter, setAiCategoryFilter] = useState<AiCategory | 'All'>(
+    'All',
+  );
+  const [aiPriorityFilter, setAiPriorityFilter] = useState<AiPriority | 'All'>(
+    'All',
+  );
+  const [testModalOpen, setTestModalOpen] = useState(false);
 
   const loadTickets = useCallback(async () => {
     setLoading(true);
@@ -95,12 +126,36 @@ export function AdminQueue({
     return result;
   }, [tickets]);
 
+  const hasClassifications = useMemo(
+    () => Object.keys(classifications).length > 0,
+    [classifications],
+  );
+
+  const aiCounts = useMemo(() => {
+    let p0 = 0;
+    let p1 = 0;
+    for (const ticket of tickets) {
+      const cls = classifications[ticket.id];
+      if (!cls) continue;
+      if (cls.priority === 'P0') p0 += 1;
+      if (cls.priority === 'P1') p1 += 1;
+    }
+    return { p0, p1 };
+  }, [tickets, classifications]);
+
   const filteredTickets = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return sortedTickets.filter((ticket) => {
+    const list = sortedTickets.filter((ticket) => {
       if (statusFilter !== 'All' && ticket.status !== statusFilter) return false;
       if (typeFilter !== 'All' && ticket.type !== typeFilter) return false;
       if (priorityFilter !== 'All' && ticket.priority !== priorityFilter) {
+        return false;
+      }
+      const cls = classifications[ticket.id];
+      if (aiCategoryFilter !== 'All' && cls?.category !== aiCategoryFilter) {
+        return false;
+      }
+      if (aiPriorityFilter !== 'All' && cls?.priority !== aiPriorityFilter) {
         return false;
       }
       if (!q) return true;
@@ -111,13 +166,25 @@ export function AdminQueue({
         ticket.email,
         ticket.type,
         ticket.description,
+        cls?.category || '',
+        cls?.priority || '',
         ...ticket.messages.map((m) => m.text),
       ]
         .join(' ')
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [sortedTickets, statusFilter, typeFilter, priorityFilter, searchQuery]);
+    return list;
+  }, [
+    sortedTickets,
+    statusFilter,
+    typeFilter,
+    priorityFilter,
+    aiCategoryFilter,
+    aiPriorityFilter,
+    classifications,
+    searchQuery,
+  ]);
 
   useEffect(() => {
     if (filteredTickets.length === 0) {
@@ -139,12 +206,16 @@ export function AdminQueue({
     statusFilter !== 'All' ||
     typeFilter !== 'All' ||
     priorityFilter !== 'All' ||
+    aiCategoryFilter !== 'All' ||
+    aiPriorityFilter !== 'All' ||
     searchQuery.trim() !== '';
 
   const clearFilters = () => {
     setStatusFilter('All');
     setTypeFilter('All');
     setPriorityFilter('All');
+    setAiCategoryFilter('All');
+    setAiPriorityFilter('All');
     setSearchQuery('');
   };
 
@@ -197,6 +268,65 @@ export function AdminQueue({
     );
   };
 
+  const handleClassifyQueue = async () => {
+    if (tickets.length === 0) return;
+    setClassifyingQueue(true);
+    setAiError(null);
+    setAiNotice(null);
+    try {
+      const targetIds = tickets.slice(0, 50).map((t) => t.id);
+      const result = await classifyAdminTickets(targetIds);
+      if (!result.ok) {
+        if (result.status === 401) {
+          onSessionExpired();
+          return;
+        }
+        setAiError(result.error);
+        return;
+      }
+      setClassifications((prev) => {
+        const next = { ...prev };
+        for (const item of result.data.tickets) {
+          next[item.ticket_id] = item;
+        }
+        return next;
+      });
+      const p0 = result.data.tickets.filter((t) => t.priority === 'P0').length;
+      const p1 = result.data.tickets.filter((t) => t.priority === 'P1').length;
+      setAiNotice(
+        `Classified ${result.data.tickets.length} tickets with ${result.data.model} (${p0} P0, ${p1} P1).`,
+      );
+    } finally {
+      setClassifyingQueue(false);
+    }
+  };
+
+  const handleClassifySingle = async (ticketId: string) => {
+    setClassifyingTicketId(ticketId);
+    setAiError(null);
+    setAiNotice(null);
+    try {
+      const result = await classifyAdminTickets([ticketId]);
+      if (!result.ok) {
+        if (result.status === 401) {
+          onSessionExpired();
+          return;
+        }
+        setAiError(result.error);
+        return;
+      }
+      const item = result.data.tickets[0];
+      if (item) {
+        setClassifications((prev) => ({ ...prev, [item.ticket_id]: item }));
+        setAiNotice(
+          `${item.ticket_id} classified as ${item.priority} · ${item.category}.`,
+        );
+      }
+    } finally {
+      setClassifyingTicketId(null);
+    }
+  };
+
   return (
     <div className="min-h-screen flex flex-col bg-[#F6F7F9]">
       {/* Agent Top Bar */}
@@ -214,15 +344,36 @@ export function AdminQueue({
             </span>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
-            <span className="hidden sm:inline text-xs text-[#6B7280] max-w-[200px] truncate">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+            <span className="hidden xl:inline text-xs text-[#6B7280] max-w-[180px] truncate mr-1">
               {user.email}
             </span>
             <button
               type="button"
+              onClick={() => setTestModalOpen(true)}
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#111827] bg-white border border-[#CBD1DC] hover:bg-[#F3F4F6] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[34px]"
+            >
+              <FlaskConical className="h-3.5 w-3.5 text-[#1E40AF]" />
+              Test classifier
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleClassifyQueue()}
+              disabled={classifyingQueue || loading || tickets.length === 0}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-[#1E40AF] hover:bg-[#1E3A8A] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 min-h-[34px]"
+            >
+              {classifyingQueue ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="h-3.5 w-3.5" />
+              )}
+              {classifyingQueue ? 'Classifying...' : 'Classify queue'}
+            </button>
+            <button
+              type="button"
               onClick={() => void handleLoadSamples()}
               disabled={seeding || loading}
-              className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#1E40AF] bg-white border border-[#C7D7FE] hover:bg-[#EFF4FF] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 min-h-[34px]"
+              className="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#1E40AF] bg-white border border-[#C7D7FE] hover:bg-[#EFF4FF] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 min-h-[34px]"
             >
               {seeding ? 'Loading...' : 'Load samples'}
             </button>
@@ -235,7 +386,7 @@ export function AdminQueue({
               <RefreshCw
                 className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`}
               />
-              Refresh
+              <span className="hidden md:inline">Refresh</span>
             </button>
             <button
               type="button"
@@ -243,7 +394,7 @@ export function AdminQueue({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#111827] bg-white border border-[#CBD1DC] hover:bg-[#F3F4F6] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[34px]"
             >
               <LogOut className="h-3.5 w-3.5" />
-              Sign out
+              <span className="hidden md:inline">Sign out</span>
             </button>
           </div>
         </div>
@@ -277,6 +428,22 @@ export function AdminQueue({
                 {counts.highOpen}
               </span>
             </div>
+            {hasClassifications && (
+              <>
+                <div>
+                  <span className="text-[#6B7280] text-xs mr-2">AI P0</span>
+                  <span className="font-mono font-medium text-[#B91C1C] tabular-nums">
+                    {aiCounts.p0}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[#6B7280] text-xs mr-2">AI P1</span>
+                  <span className="font-mono font-medium text-[#C2410C] tabular-nums">
+                    {aiCounts.p1}
+                  </span>
+                </div>
+              </>
+            )}
           </div>
 
           <p className="text-xs text-[#6B7280] tabular-nums">
@@ -367,6 +534,42 @@ export function AdminQueue({
               ))}
             </select>
 
+            {hasClassifications && (
+              <>
+                <select
+                  value={aiCategoryFilter}
+                  onChange={(e) =>
+                    setAiCategoryFilter(e.target.value as AiCategory | 'All')
+                  }
+                  aria-label="Filter by AI category"
+                  className="rounded-md border border-[#C7D7FE] bg-[#F5F8FF] px-3 py-2 text-sm text-[#1E3A8A] focus:outline-none focus:border-[#1E40AF] focus:ring-2 focus:ring-[#1E40AF]/15 min-h-[40px] cursor-pointer shrink-0"
+                >
+                  <option value="All">All AI categories</option>
+                  {AI_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  value={aiPriorityFilter}
+                  onChange={(e) =>
+                    setAiPriorityFilter(e.target.value as AiPriority | 'All')
+                  }
+                  aria-label="Filter by AI priority"
+                  className="rounded-md border border-[#C7D7FE] bg-[#F5F8FF] px-3 py-2 text-sm text-[#1E3A8A] focus:outline-none focus:border-[#1E40AF] focus:ring-2 focus:ring-[#1E40AF]/15 min-h-[40px] cursor-pointer shrink-0"
+                >
+                  <option value="All">All AI tiers</option>
+                  {AI_PRIORITIES.map((tier) => (
+                    <option key={tier} value={tier}>
+                      {tier}
+                    </option>
+                  ))}
+                </select>
+              </>
+            )}
+
             {hasActiveFilters && (
               <button
                 type="button"
@@ -387,6 +590,24 @@ export function AdminQueue({
             onRetry={() => void loadTickets()}
           />
         </div>
+      )}
+
+      {aiError && (
+        <div className="px-4 sm:px-6 pt-4">
+          <InlineErrorAlert
+            message={aiError}
+            onRetry={() => void handleClassifyQueue()}
+          />
+        </div>
+      )}
+
+      {aiNotice && !aiError && (
+        <p
+          role="status"
+          className="px-4 sm:px-6 py-2 bg-[#F5F8FF] border-b border-[#C7D7FE] text-xs font-medium text-[#1E3A8A] tabular-nums"
+        >
+          {aiNotice}
+        </p>
       )}
 
       {seedMessage && !loadError && (
@@ -515,6 +736,15 @@ export function AdminQueue({
                             </span>
                             <TicketPriorityText priority={ticket.priority} />
                           </div>
+
+                          {classifications[ticket.id] && (
+                            <div className="pt-0.5">
+                              <AiClassificationText
+                                classification={classifications[ticket.id]}
+                                compact
+                              />
+                            </div>
+                          )}
                         </button>
                       </li>
                     );
@@ -533,6 +763,11 @@ export function AdminQueue({
                 <TicketConversation
                   ticket={selectedTicket}
                   role="agent"
+                  classification={classifications[selectedTicket.id]}
+                  classifying={
+                    classifyingQueue || classifyingTicketId === selectedTicket.id
+                  }
+                  onClassifyTicket={(id) => void handleClassifySingle(id)}
                   backLabel="Back to queue"
                   onBack={
                     mobileDetailOpen ? () => setMobileDetailOpen(false) : undefined
@@ -551,6 +786,12 @@ export function AdminQueue({
           </>
         )}
       </main>
+
+      <AiClassifierPanel
+        open={testModalOpen}
+        onClose={() => setTestModalOpen(false)}
+        onSessionExpired={onSessionExpired}
+      />
     </div>
   );
 }
