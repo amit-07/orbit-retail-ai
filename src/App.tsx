@@ -29,7 +29,9 @@ export default function App() {
       setHealth({
         configured: false,
         schemaReady: false,
-        missingSecrets: ['SUPABASE_URL', 'SUPABASE_SECRET_KEY'],
+        missingSecrets: [],
+        urlIssue:
+          'Could not reach the backend API (/api/health). Make sure the server or Vercel serverless function is deployed and running.',
       });
     }
     setHealthLoading(false);
