@@ -1,0 +1,6 @@
+{
+  "name": "Orbit Retail Support Portal",
+  "description": "Submit and track Orbit Retail customer support tickets, and manage the agent reply queue at /admin.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
